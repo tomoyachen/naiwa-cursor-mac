@@ -145,23 +145,50 @@ static BOOL Apply(NSString *path) {
     return failed == 0;
 }
 
+// ---- cursor size (x1 / x2 / x3), kept in the install dir and re-applied by `listen` ----
+
+static NSString *InstallDir(void) {
+    return [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/NaiwaCursor"];
+}
+
+static NSString *ScaleFile(void) { return [InstallDir() stringByAppendingPathComponent:@"scale"]; }
+static NSString *OriginalScaleFile(void) { return [InstallDir() stringByAppendingPathComponent:@"scale.orig"]; }
+
+static float ReadScale(NSString *file, float fallback) {
+    float s = [[NSString stringWithContentsOfFile:file encoding:NSUTF8StringEncoding error:nil] floatValue];
+    return s >= 1 && s <= 4 ? s : fallback;
+}
+
+static int SavedScale(void) { return (int)ReadScale(ScaleFile(), 1); }
+
+static float CurrentScale(void) {
+    float s = 1;
+    CGSGetCursorScale(CGSMainConnectionID(), &s);
+    return s;
+}
+
+static void ApplyWithScale(NSString *cape) {
+    Apply(cape);
+    CGSSetCursorScale(CGSMainConnectionID(), SavedScale());
+}
+
 static NSString *gCapePath;
 
 static void DisplayChanged(CGDirectDisplayID display, CGDisplayChangeSummaryFlags flags, void *info) {
     if (flags & kCGDisplayBeginConfigurationFlag) return;
-    Apply(gCapePath);
+    ApplyWithScale(gCapePath);
 }
 
 static int Listen(NSString *path) {
     gCapePath = path;
     [NSApplication sharedApplication];
-    Apply(path);
+    ApplyWithScale(path);
     CGDisplayRegisterReconfigurationCallback(DisplayChanged, NULL);
     NSNotificationCenter *nc = NSWorkspace.sharedWorkspace.notificationCenter;
     for (NSNotificationName n in @[ NSWorkspaceDidWakeNotification, NSWorkspaceSessionDidBecomeActiveNotification,
                                      NSWorkspaceScreensDidWakeNotification ]) {
         [nc addObserverForName:n object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
-            Apply(gCapePath);
+            ApplyWithScale(gCapePath);
         }];
     }
     [[NSRunLoop mainRunLoop] run];
@@ -171,10 +198,6 @@ static int Listen(NSString *path) {
 // ---- install / uninstall (per user, no admin rights) ------------------------
 
 static NSString *const kLabel = @"com.naiwa.cursor";
-
-static NSString *InstallDir(void) {
-    return [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/NaiwaCursor"];
-}
 
 static NSString *AgentPlist(void) {
     return [NSHomeDirectory() stringByAppendingFormat:@"/Library/LaunchAgents/%@.plist", kLabel];
@@ -199,7 +222,27 @@ static int Launchctl(NSArray<NSString *> *args) {
 
 static NSString *GuiDomain(void) { return [NSString stringWithFormat:@"gui/%u", getuid()]; }
 
-static BOOL Install(NSString **error) {
+static void ClearQuarantine(NSString *path) {
+    removexattr(path.fileSystemRepresentation, "com.apple.quarantine", XATTR_NOFOLLOW);
+    for (NSString *sub in [NSFileManager.defaultManager enumeratorAtPath:path])
+        removexattr([path stringByAppendingPathComponent:sub].fileSystemRepresentation, "com.apple.quarantine", XATTR_NOFOLLOW);
+}
+
+static NSString *UserAppPath(void) { return [NSHomeDirectory() stringByAppendingPathComponent:@"Applications/奶蛙光标.app"]; }
+
+// Keep a copy of the app in ~/Applications so users can find it again (Spotlight / Launchpad)
+// to change the size or restore, wherever they first opened it from.
+static void CopyAppToUserApplications(void) {
+    NSString *bundle = NSBundle.mainBundle.bundlePath.stringByStandardizingPath;
+    if (![bundle.pathExtension isEqualToString:@"app"] || [bundle isEqualToString:UserAppPath()]) return;
+    NSFileManager *fm = NSFileManager.defaultManager;
+    [fm createDirectoryAtPath:UserAppPath().stringByDeletingLastPathComponent withIntermediateDirectories:YES
+                   attributes:nil error:nil];
+    [fm removeItemAtPath:UserAppPath() error:nil];
+    if ([fm copyItemAtPath:bundle toPath:UserAppPath() error:nil]) ClearQuarantine(UserAppPath());
+}
+
+static BOOL Install(int scale, NSString **error) {
     NSFileManager *fm = NSFileManager.defaultManager;
     NSString *dir = InstallDir(), *exe = [dir stringByAppendingPathComponent:@"naiwa-cursor"],
              *cape = [dir stringByAppendingPathComponent:@"Naiwa.cape"];
@@ -208,6 +251,11 @@ static BOOL Install(NSString **error) {
 
     Launchctl(@[ @"bootout", [GuiDomain() stringByAppendingFormat:@"/%@", kLabel] ]);
     [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    // Remember the user's own pointer size once, so uninstall can put it back.
+    if (![fm fileExistsAtPath:OriginalScaleFile()])
+        [[NSString stringWithFormat:@"%g", IsApplied() ? 1 : CurrentScale()] writeToFile:OriginalScaleFile()
+                                                                            atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    [[NSString stringWithFormat:@"%d", scale] writeToFile:ScaleFile() atomically:YES encoding:NSUTF8StringEncoding error:nil];
     [fm createDirectoryAtPath:AgentPlist().stringByDeletingLastPathComponent withIntermediateDirectories:YES
                    attributes:nil error:nil];
     NSError *err = nil;
@@ -215,8 +263,9 @@ static BOOL Install(NSString **error) {
         [fm removeItemAtPath:pair[1] error:nil];
         if (![fm copyItemAtPath:pair[0] toPath:pair[1] error:&err]) { *error = err.localizedDescription; return NO; }
         // A downloaded copy carries the quarantine flag, which would stop launchd from running it.
-        removexattr([pair[1] fileSystemRepresentation], "com.apple.quarantine", 0);
+        ClearQuarantine(pair[1]);
     }
+    CopyAppToUserApplications();
 
     NSDictionary *agent = @{
         @"Label" : kLabel,
@@ -230,27 +279,33 @@ static BOOL Install(NSString **error) {
         *error = err.localizedDescription;
         return NO;
     }
+    Reset();  // so the wait below sees the login item's own apply, not the previous one
     if (Launchctl(@[ @"bootstrap", GuiDomain(), AgentPlist() ]) != 0) { *error = @"无法启动登录项（launchctl bootstrap 失败）"; return NO; }
     for (int i = 0; i < 30 && !IsApplied(); i++) usleep(100000);
     if (!IsApplied()) { *error = [@"光标没有生效，日志：" stringByAppendingString:[dir stringByAppendingPathComponent:@"naiwa-cursor.log"]]; return NO; }
+    CGSSetCursorScale(CGSMainConnectionID(), scale);
     return YES;
 }
 
 static void Uninstall(void) {
     Launchctl(@[ @"bootout", [GuiDomain() stringByAppendingFormat:@"/%@", kLabel] ]);
     [NSFileManager.defaultManager removeItemAtPath:AgentPlist() error:nil];
+    float original = ReadScale(OriginalScaleFile(), 1);
     Reset();
+    CGSSetCursorScale(CGSMainConnectionID(), original);
     [NSFileManager.defaultManager removeItemAtPath:InstallDir() error:nil];
+    [NSFileManager.defaultManager removeItemAtPath:UserAppPath() error:nil];
 }
 
 static BOOL IsInstalled(void) { return [NSFileManager.defaultManager fileExistsAtPath:AgentPlist()]; }
 
 // ---- double-click UI --------------------------------------------------------
 
-static NSModalResponse Ask(NSString *title, NSString *text, NSArray<NSString *> *buttons) {
+static NSModalResponse Ask(NSString *title, NSString *text, NSArray<NSString *> *buttons, NSView *accessory) {
     NSAlert *alert = [NSAlert new];
     alert.messageText = title;
     alert.informativeText = text;
+    alert.accessoryView = accessory;
     for (NSString *b in buttons) [alert addButtonWithTitle:b];
     [NSApp activateIgnoringOtherApps:YES];
     return [alert runModal];
@@ -260,25 +315,41 @@ static int RunGUI(void) {
     [NSApplication sharedApplication];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
     BOOL installed = IsInstalled() || IsApplied();
+
+    NSView *box = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 240, 28)];
+    NSTextField *label = [NSTextField labelWithString:@"光标大小："];
+    label.frame = NSMakeRect(0, 4, 80, 20);
+    NSPopUpButton *size = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(80, 0, 150, 28) pullsDown:NO];
+    [size addItemsWithTitles:@[ @"×1（标准）", @"×2", @"×3" ]];
+    [size selectItemAtIndex:installed ? SavedScale() - 1 : 0];
+    [box addSubview:label];
+    [box addSubview:size];
+
     NSString *text = installed
-        ? @"奶蛙光标已安装，每次登录会自动生效。\n\n「恢复系统光标」会还原 macOS 默认光标，并删除所有安装的文件。"
-        : @"把鼠标指针换成奶蛙。只影响当前用户，不需要管理员密码，以后每次登录自动生效。\n\n随时可以再打开本应用恢复系统光标。";
-    NSArray *buttons = installed ? @[ @"恢复系统光标", @"重新应用", @"取消" ] : @[ @"应用奶蛙光标", @"取消" ];
-    NSModalResponse r = Ask(@"奶蛙光标", text, buttons);
-    NSString *choice = (r - NSAlertFirstButtonReturn) < (NSInteger)buttons.count ? buttons[r - NSAlertFirstButtonReturn] : @"取消";
+        ? @"奶蛙光标已安装，每次登录会自动生效。可以在下面调整大小后点「应用」。\n\n「恢复系统光标」会还原 macOS 默认光标和原来的指针大小，并删除所有安装的文件。"
+        : @"把鼠标指针换成奶蛙。只影响当前用户，不需要管理员密码，以后每次登录自动生效。\n\n随时可以再打开本应用调整大小或恢复系统光标。";
+    NSArray *buttons = installed ? @[ @"应用", @"恢复系统光标", @"取消" ] : @[ @"应用奶蛙光标", @"取消" ];
+    NSModalResponse r = Ask(@"奶蛙光标", text, buttons, box);
+    NSInteger i = r - NSAlertFirstButtonReturn;
+    NSString *choice = i >= 0 && i < (NSInteger)buttons.count ? buttons[i] : @"取消";
     if ([choice isEqualToString:@"取消"]) return 0;
     if ([choice isEqualToString:@"恢复系统光标"]) {
         Uninstall();
-        Ask(@"已恢复系统光标", @"奶蛙光标已卸载。本应用可以直接删除。", @[ @"好" ]);
+        Ask(@"已恢复系统光标", @"奶蛙光标已卸载，安装的文件都已删除。\n如果还留着下载的安装包，可以直接删掉。", @[ @"好" ], nil);
         return 0;
     }
     NSString *error = nil;
-    if (Install(&error)) {
-        Ask(@"奶蛙光标已应用 🐸", @"以后每次登录都会自动生效。\n想换回系统光标时，再打开本应用点「恢复系统光标」。", @[ @"好" ]);
+    if (Install((int)size.indexOfSelectedItem + 1, &error)) {
+        Ask(@"奶蛙光标已应用 🐸", @"以后每次登录都会自动生效。\n\n想调整大小或换回系统光标时，在启动台或 Spotlight 里搜索「奶蛙光标」打开即可（已放到你的「应用程序」文件夹）。", @[ @"好" ], nil);
         return 0;
     }
-    Ask(@"应用失败", error ?: @"未知错误", @[ @"好" ]);
+    Ask(@"应用失败", error ?: @"未知错误", @[ @"好" ], nil);
     return 1;
+}
+
+static int ParseScale(const char *arg) {
+    int s = arg ? atoi(arg) : 0;
+    return s >= 1 && s <= 3 ? s : 0;
 }
 
 int main(int argc, const char *argv[]) {
@@ -290,14 +361,32 @@ int main(int argc, const char *argv[]) {
         if ([cmd isEqualToString:@"reset"]) return Reset() ? 0 : 1;
         if ([cmd isEqualToString:@"status"]) { puts(IsApplied() ? "applied" : "default"); return 0; }
         if ([cmd isEqualToString:@"install"]) {
+            int scale = 1;
+            if (argc > 2) {
+                if (strcmp(argv[2], "--scale") != 0 || !(scale = ParseScale(argc > 3 ? argv[3] : NULL))) {
+                    fprintf(stderr, "usage: naiwa-cursor install [--scale 1|2|3]\n");
+                    return 2;
+                }
+            }
             NSString *error = nil;
-            if (Install(&error)) { puts("✅ 奶蛙光标已应用，登录后会自动生效。"); return 0; }
+            if (Install(scale, &error)) { printf("✅ 奶蛙光标已应用（大小 ×%d），登录后会自动生效。\n", scale); return 0; }
             fprintf(stderr, "❌ 应用失败：%s\n", error.UTF8String);
             return 1;
         }
+        if ([cmd isEqualToString:@"scale"]) {
+            if (argc == 2) { printf("×%d\n", SavedScale()); return 0; }
+            int scale = ParseScale(argv[2]);
+            if (!scale) { fprintf(stderr, "usage: naiwa-cursor scale [1|2|3]\n"); return 2; }
+            if (!IsInstalled()) { fprintf(stderr, "请先安装：naiwa-cursor install --scale %d\n", scale); return 1; }
+            [[NSString stringWithFormat:@"%d", scale] writeToFile:ScaleFile() atomically:YES encoding:NSUTF8StringEncoding error:nil];
+            CGSSetCursorScale(CGSMainConnectionID(), scale);
+            printf("✅ 光标大小已设为 ×%d\n", scale);
+            return 0;
+        }
         if ([cmd isEqualToString:@"uninstall"]) { Uninstall(); puts("✅ 已恢复系统默认光标。"); return 0; }
         if (argc == 1 || [cmd hasPrefix:@"-psn"]) return RunGUI();  // opened from Finder
-        fprintf(stderr, "usage: naiwa-cursor [install | uninstall | status | apply <cape> | listen <cape> | reset]\n"
+        fprintf(stderr, "usage: naiwa-cursor [install [--scale 1|2|3] | scale [1|2|3] | uninstall | status |\n"
+                        "                     apply <cape> | listen <cape> | reset]\n"
                         "       no arguments: show the install / restore dialog\n");
         return 2;
     }
