@@ -6,31 +6,34 @@
 
 - macOS 11 或更高，Apple 芯片和 Intel 都支持。
 - 不需要管理员密码，不需要安装 Mousecape 或 Xcode。只影响当前登录用户。
-- 需要本仓库的 `macos/` 目录完整存在（`naiwa-cursor`、`Naiwa.cape`、`install.command`、`restore.command`）。
 
-## 1. 获取仓库
+## 1. 获取程序
 
-已有仓库就跳过。否则任选一种：
+任选一种，下面用 `$EXE` 表示得到的 `naiwa-cursor` 程序路径。
 
-```bash
-git clone https://github.com/65636/naiwa-cursor.git ~/naiwa-cursor
-```
+- **发行版（推荐，普通用户）**：从 <https://github.com/tomoyachen/naiwa-cursor-mac/releases/latest> 下载 `NaiwaCursor-mac.zip`，解压得到 `奶蛙光标.app`。
+  `EXE="<解压目录>/奶蛙光标.app/Contents/MacOS/naiwa-cursor"`
+- **仓库**：`git clone https://github.com/tomoyachen/naiwa-cursor-mac.git`，
+  `EXE="<仓库>/macos/naiwa-cursor"`（同目录下必须有 `Naiwa.cape`）。
 
-或让用户在 GitHub 页面下载 ZIP 并解压，记下解压后的路径。下面用 `$REPO` 表示仓库根目录。
+浏览器下载的文件带「隔离」标记，Gatekeeper 会直接杀掉进程（终端里表现为退出码 137）。两种处理方式：
+
+- 让用户双击 `奶蛙光标.app`，按提示到「系统设置 → 隐私与安全性」底部点「仍要打开」。这一步是安全确认，必须由用户本人点，AI 助手不要代点。之后应用会弹出对话框，用户点「应用奶蛙光标」即可，跳到第 3 步验证。
+- 用户明确同意后，AI 助手去掉隔离标记再用命令行安装：`xattr -d com.apple.quarantine "<解压目录>/奶蛙光标.app"`（用 `xattr -c` 逐个清除也行；这台机器上的 `xattr` 可能不支持 `-r`）。
 
 ## 2. 安装（应用光标）
 
 ```bash
-bash "$REPO/macos/install.command"
+"$EXE" install
 ```
 
-成功时最后一行输出：`✅ 奶蛙光标已应用，登录后会自动生效。`
+成功时输出：`✅ 奶蛙光标已应用，登录后会自动生效。`（双击应用点「应用奶蛙光标」效果相同。）
 
 安装做了这些事，排错时可以逐项检查：
 
 | 位置 | 内容 |
 | --- | --- |
-| `~/Library/Application Support/NaiwaCursor/` | `naiwa-cursor` 程序和 `Naiwa.cape` 的副本（之后移动或删除仓库都不影响） |
+| `~/Library/Application Support/NaiwaCursor/` | `naiwa-cursor` 程序和 `Naiwa.cape` 的副本（之后移动或删除应用、仓库都不影响） |
 | `~/Library/LaunchAgents/com.naiwa.cursor.plist` | 登录项：登录时自动应用，睡眠唤醒、换显示器、切换用户后自动重新应用 |
 
 ## 3. 验证
@@ -44,38 +47,38 @@ AI 助手一般截不到带光标的屏幕，最后请用户亲眼确认：箭�
 
 ## 4. 卸载（恢复系统光标）
 
-```bash
-bash "$REPO/macos/restore.command"
-```
+任选一种：
+
+- 用户双击 `奶蛙光标.app`，点「恢复系统光标」。
+- 命令行：`"$EXE" uninstall`，或者用已安装的副本：`"$HOME/Library/Application Support/NaiwaCursor/naiwa-cursor" uninstall`
 
 成功时输出：`✅ 已恢复系统默认光标。` 会同时移除登录项和 `~/Library/Application Support/NaiwaCursor/`。
 
 验证：`~/Library/LaunchAgents/com.naiwa.cursor.plist` 不存在，并请用户确认光标恢复原样。
 
-仓库已经删了也能卸载：
+程序都找不到时，手动清理后注销再登录即可：
 
 ```bash
 launchctl bootout "gui/$(id -u)/com.naiwa.cursor"
-"$HOME/Library/Application Support/NaiwaCursor/naiwa-cursor" reset
 rm -rf "$HOME/Library/Application Support/NaiwaCursor" "$HOME/Library/LaunchAgents/com.naiwa.cursor.plist"
 ```
-
-如果连 `naiwa-cursor` 也没了，注销再登录即可恢复系统光标。
 
 ## 排错
 
 | 现象 | 处理 |
 | --- | --- |
-| 双击 `.command` 提示「无法验证开发者」或「已损坏」 | 让用户右键文件 → 打开 → 打开；或到「系统设置 → 隐私与安全性」底部点「仍要打开」。AI 助手可改用上面的 `bash ...` 命令运行，效果相同 |
-| 输出 `❌ 应用失败` | 查看 `~/Library/Application Support/NaiwaCursor/naiwa-cursor.log`；再手动运行 `naiwa-cursor apply <Naiwa.cape 路径>` 看报错 |
+| 双击提示「Apple 无法验证」或「已损坏」 | 让用户到「系统设置 → 隐私与安全性」底部点「仍要打开」（见第 1 步） |
+| 命令行退出码 137、没有任何输出 | 文件带隔离标记被 Gatekeeper 拦截，见第 1 步 |
+| 输出 `❌ 应用失败` 或对话框提示失败 | 查看 `~/Library/Application Support/NaiwaCursor/naiwa-cursor.log`；再手动运行 `"$EXE" apply <Naiwa.cape 路径>` 看报错 |
 | 部分光标没变 | 先确认是最新版仓库（macOS 26 起箭头和 I 形要写 `ArrowS` / `IBeamS`，旧版主题没有）。有些应用（游戏、设计软件、远程桌面）自己画光标，不受影响，属正常 |
 | 彩色等待转圈（沙滩球）没变 | 系统单独绘制，换不掉，属正常 |
 | 重启后没生效 | 检查登录项是否存在、是否在运行（见第 3 步），不在就重新运行安装 |
-| 已经装了 Mousecape | 两者会互相覆盖。只保留一个：要么在 Mousecape 里 Reset，要么运行本仓库的 `restore.command` |
+| 已经装了 Mousecape | 两者会互相覆盖。只保留一个：要么在 Mousecape 里 Reset，要么运行 `"$EXE" uninstall` |
 
 ## 原理（给想改代码的人）
 
 - `macos/src/naiwa-cursor.m`：调用 WindowServer 的私有接口 `CGSRegisterCursorWithImages` 注册光标，和 Mousecape 一样。首次应用前把系统原版光标复制一份（名字前缀 `com.naiwa.cursor.backup.`），恢复时复制回去，再用 `CoreCursorUnregisterAll` 还原其余光标。
 - `macos/build_tool.sh`：重新编译通用二进制 `macos/naiwa-cursor`（需要 Xcode 命令行工具）。
 - `macos/build_cape.py`：从 `cursor_assets/masters/` 生成 `Naiwa.cape`（需要 Pillow）。
+- `macos/build_app.sh`：打包 `奶蛙光标.app` 和发行用的 `NaiwaCursor-mac.zip`（输出到 `macos/dist/`）。
 - 私有接口没有官方保证，macOS 大版本升级后可能需要更新。

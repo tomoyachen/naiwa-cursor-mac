@@ -21,11 +21,13 @@
 
 ## macOS 使用方法
 
-1. 下载仓库 ZIP 并解压，或克隆仓库。
-2. 双击 `macos/install.command` 安装，之后每次登录都会自动生效。
-3. 恢复系统默认光标时，双击 `macos/restore.command`。
+1. 到 [Releases](https://github.com/tomoyachen/naiwa-cursor-mac/releases/latest) 下载 `NaiwaCursor-mac.zip`，解压得到「奶蛙光标」应用。
+2. 双击「奶蛙光标」，点「应用奶蛙光标」。之后每次登录都会自动生效。
+3. 想换回系统光标时，再打开「奶蛙光标」，点「恢复系统光标」，然后就可以把应用删掉。
 
-第一次双击如果提示「无法验证开发者」，右键该文件 → 打开 → 打开；或到「系统设置 → 隐私与安全性」底部点「仍要打开」。
+第一次打开会提示「Apple 无法验证"奶蛙光标"」（应用没有付费的 Apple 开发者签名）：先点「完成」，到「系统设置 → 隐私与安全性」页面底部点「仍要打开」，再点「打开」。只需要放行一次。
+
+已经克隆了仓库的话，也可以直接双击 `macos/install.command` 安装、`macos/restore.command` 恢复。
 
 说明：
 
@@ -35,7 +37,7 @@
 - 彩色等待转圈（沙滩球）由系统单独绘制，换不掉，属于正常现象；部分应用（如游戏、某些设计软件）自己绘制光标，不受影响。
 - 也可以用 [Mousecape](https://github.com/alexzielenski/Mousecape) 导入 `macos/Naiwa.cape`，两者只用一个即可。
 - 让 AI 助手代为安装、卸载或排错，请让它按 [`macos/AGENT_GUIDE.md`](macos/AGENT_GUIDE.md) 操作。
-- 修改母版或映射后，运行 `python3 macos/build_cape.py`（需要 Pillow）重新生成 `Naiwa.cape`；修改 `macos/src/` 后运行 `macos/build_tool.sh` 重新编译。
+- 修改母版或映射后，运行 `python3 macos/build_cape.py`（需要 Pillow）重新生成 `Naiwa.cape`；修改 `macos/src/` 后运行 `macos/build_tool.sh` 重新编译；运行 `macos/build_app.sh` 打包应用和 Release 用的 zip。
 
 ### macOS 光标对应表
 
