@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""Build macos/Naiwa.cape (a Mousecape theme) from cursor_assets/masters/*.png.
+
+Usage:  python3 macos/build_cape.py        (needs Pillow: pip install Pillow)
+
+The 1024 px masters are the same artwork as the 256 px layer of the Windows
+.cur files, so hotspots come from manifest.json (hotspot_256) scaled to points.
+Mac-only cursors that have no Windows counterpart are derived here from the
+masters (badges, rotation); the master files themselves are never modified.
+"""
+import io
+import json
+import plistlib
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+
+ROOT = Path(__file__).resolve().parent.parent
+MASTERS = ROOT / "cursor_assets" / "masters"
+OUT = Path(__file__).resolve().parent / "Naiwa.cape"
+
+MASTER_PX = 1024
+POINTS = 32
+SCALES = (1, 2, 5, 10)  # 32 / 64 / 160 / 320 px, what Mousecape expects for HiDPI capes
+
+GREEN = (52, 199, 89, 255)
+BLUE = (10, 132, 255, 255)
+GRAY = (60, 60, 67, 255)
+WHITE = (255, 255, 255, 255)
+
+
+# ---- badge helpers (all drawn on the 1024 px canvas) -----------------------
+
+BADGE_R = 150
+BADGE_C = (MASTER_PX - BADGE_R - 24, MASTER_PX - BADGE_R - 24)
+
+
+def _badge_disc(draw, fill):
+    cx, cy = BADGE_C
+    outline = BADGE_R + 26
+    draw.ellipse((cx - outline, cy - outline, cx + outline, cy + outline), fill=WHITE)
+    draw.ellipse((cx - BADGE_R, cy - BADGE_R, cx + BADGE_R, cy + BADGE_R), fill=fill)
+
+
+def _plus(draw, cx, cy, half, width, color=WHITE, vertical=True):
+    draw.rounded_rectangle((cx - half, cy - width // 2, cx + half, cy + width // 2), radius=width // 2, fill=color)
+    if vertical:
+        draw.rounded_rectangle((cx - width // 2, cy - half, cx + width // 2, cy + half), radius=width // 2, fill=color)
+
+
+def badge_copy(img):
+    draw = ImageDraw.Draw(img)
+    _badge_disc(draw, GREEN)
+    _plus(draw, *BADGE_C, half=90, width=56)
+    return img
+
+
+def badge_alias(img):
+    """Curved 'shortcut' arrow (up from bottom-left, then right), like Finder's alias badge."""
+    draw = ImageDraw.Draw(img)
+    _badge_disc(draw, GRAY)
+    cx, cy = BADGE_C
+    r, w = 85, 44
+    ax, ay = cx + 20, cy + 75  # centre of the quarter arc
+    draw.arc((ax - r, ay - r, ax + r, ay + r), start=180, end=270, fill=WHITE, width=w)
+    draw.line((ax - r + w // 2, ay - 2, ax - r + w // 2, ay + 50), fill=WHITE, width=w)
+    tip_y = ay - r + w // 2
+    draw.polygon([(ax + 95, tip_y), (ax + 5, tip_y - 70), (ax + 5, tip_y + 70)], fill=WHITE)
+    return img
+
+
+def badge_menu(img):
+    draw = ImageDraw.Draw(img)
+    cx, cy = BADGE_C
+    w, h = 300, 240
+    x0, y0 = cx - w // 2, cy - h // 2
+    draw.rounded_rectangle((x0 - 24, y0 - 24, x0 + w + 24, y0 + h + 24), radius=60, fill=WHITE)
+    draw.rounded_rectangle((x0, y0, x0 + w, y0 + h), radius=40, fill=GRAY)
+    for i in range(3):
+        y = y0 + 50 + i * 70
+        draw.rounded_rectangle((x0 + 45, y - 14, x0 + w - 45, y + 14), radius=14, fill=WHITE)
+    return img
+
+
+def badge_zoom(sign):
+    def apply(img):
+        draw = ImageDraw.Draw(img)
+        cx, cy = BADGE_C
+        cx, cy = cx - 70, cy - 70
+        lens = 115
+        # handle (drawn first so the lens covers its end)
+        hx, hy = cx + int(lens * 0.7), cy + int(lens * 0.7)
+        draw.line((hx, hy, hx + 120, hy + 120), fill=WHITE, width=110)
+        draw.line((hx, hy, hx + 110, hy + 110), fill=GRAY, width=60)
+        draw.ellipse((cx - lens - 30, cy - lens - 30, cx + lens + 30, cy + lens + 30), fill=WHITE)
+        draw.ellipse((cx - lens, cy - lens, cx + lens, cy + lens), fill=GRAY)
+        draw.ellipse((cx - lens + 22, cy - lens + 22, cx + lens - 22, cy + lens - 22), fill=BLUE)
+        _plus(draw, cx, cy, half=62, width=36, vertical=(sign == "+"))
+        return img
+
+    return apply
+
+
+def rotate_cw(img):
+    return img.rotate(-90, resample=Image.BICUBIC)
+
+
+# ---- cursor table ----------------------------------------------------------
+# identifier -> (master name, optional transform)
+# Identifiers checked against Mousecape's MCDefs.m (cursorMap).
+
+MAC_CURSORS = {
+    # system (coregraphics) cursors
+    "com.apple.coregraphics.Arrow": ("normal_select", None),
+    "com.apple.coregraphics.ArrowCtx": ("normal_select", None),
+    "com.apple.coregraphics.IBeam": ("text_select", None),
+    "com.apple.coregraphics.IBeamXOR": ("text_select", None),
+    "com.apple.coregraphics.Move": ("move", None),
+    "com.apple.coregraphics.Wait": ("busy", None),
+    "com.apple.coregraphics.Copy": ("normal_select", badge_copy),
+    "com.apple.coregraphics.Alias": ("normal_select", badge_alias),
+    # com.apple.coregraphics.Empty (hidden cursor) is intentionally left alone.
+    # CoreCursor ids
+    "com.apple.cursor.2": ("normal_select", badge_alias),  # Link (alias drag)
+    "com.apple.cursor.3": ("unavailable", None),  # Forbidden
+    "com.apple.cursor.4": ("working_in_background", None),  # Busy
+    "com.apple.cursor.5": ("normal_select", badge_copy),  # Copy Drag
+    "com.apple.cursor.7": ("precision_select", None),  # Crosshair
+    "com.apple.cursor.8": ("precision_select", None),  # Crosshair 2
+    "com.apple.cursor.11": ("move", None),  # Closed hand
+    "com.apple.cursor.12": ("move", None),  # Open hand
+    "com.apple.cursor.13": ("link_select", None),  # Pointing
+    "com.apple.cursor.20": ("precision_select", None),  # Cell XOR
+    "com.apple.cursor.24": ("normal_select", badge_menu),  # Ctx Menu
+    "com.apple.cursor.26": ("text_select", rotate_cw),  # IBeam H. (vertical text)
+    "com.apple.cursor.39": ("move", None),  # Resize Square
+    "com.apple.cursor.40": ("help_select", None),  # Help
+    "com.apple.cursor.41": ("precision_select", None),  # Cell
+    "com.apple.cursor.42": ("normal_select", badge_zoom("+")),  # Zoom In
+    "com.apple.cursor.43": ("normal_select", badge_zoom("-")),  # Zoom Out
+}
+for n in (17, 18, 19, 27, 28, 38):  # Resize W/E/W-E, Window E/E-W/W
+    MAC_CURSORS[f"com.apple.cursor.{n}"] = ("horizontal_resize", None)
+for n in (21, 22, 23, 31, 32, 36):  # Resize N/S/N-S, Window N/N-S/S
+    MAC_CURSORS[f"com.apple.cursor.{n}"] = ("vertical_resize", None)
+for n in (33, 34, 35):  # Window NW / NW-SE / SE
+    MAC_CURSORS[f"com.apple.cursor.{n}"] = ("diagonal_resize_nwse", None)
+for n in (29, 30, 37):  # Window NE / NE-SW / SW
+    MAC_CURSORS[f"com.apple.cursor.{n}"] = ("diagonal_resize_nesw", None)
+# Not themed: Poof (25), Camera (9, 10), Counting (14-16), Empty.
+
+
+def load_hotspots():
+    manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
+    return {Path(s["master"]).stem: tuple(s["hotspot_256"]) for s in manifest["states"]}
+
+
+def hotspot_points(hs256, transform):
+    x, y = hs256
+    if transform is rotate_cw:  # rotate the hotspot with the image (256 px space)
+        x, y = 256 - y, x
+    return x * POINTS / 256, y * POINTS / 256
+
+
+def representations(img):
+    reps = []
+    for s in SCALES:
+        px = POINTS * s
+        buf = io.BytesIO()
+        img.resize((px, px), Image.LANCZOS).save(buf, format="PNG", optimize=True)
+        reps.append(buf.getvalue())
+    return reps
+
+
+def main():
+    hotspots = load_hotspots()
+    cache = {}
+    cursors = {}
+    for ident, (master, transform) in MAC_CURSORS.items():
+        key = (master, transform)
+        if key not in cache:
+            img = Image.open(MASTERS / f"{master}.png").convert("RGBA")
+            assert img.size == (MASTER_PX, MASTER_PX), (master, img.size)
+            if transform:
+                img = transform(img.copy())
+            cache[key] = representations(img)
+        hx, hy = hotspot_points(hotspots[master], transform)
+        cursors[ident] = {
+            "FrameCount": 1,
+            "FrameDuration": 1.0,
+            "HotSpotX": hx,
+            "HotSpotY": hy,
+            "PointsWide": float(POINTS),
+            "PointsHigh": float(POINTS),
+            "Representations": cache[key],
+        }
+
+    cape = {
+        "Author": "Naiwa",
+        "CapeName": "奶蛙 Naiwa",
+        "CapeVersion": 1.1,
+        "Cloud": False,
+        "Cursors": cursors,
+        "HiDPI": True,
+        "Identifier": "com.naiwa.cursors",
+        "MinimumVersion": 2.0,
+        "Version": 2.0,
+    }
+    with OUT.open("wb") as f:
+        plistlib.dump(cape, f, fmt=plistlib.FMT_XML)
+    print(f"wrote {OUT.relative_to(ROOT)}: {len(cursors)} cursors, {OUT.stat().st_size / 1e6:.1f} MB")
+
+
+if __name__ == "__main__":
+    main()
