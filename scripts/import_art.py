@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Import a generated image as Mac-only cursor art.
 
-Usage:  python3 macos/import_art.py <image> <name>      e.g.  import_art.py ~/Downloads/1.webp closed_hand
-        python3 macos/import_art.py --batch <folder>     files named 1.*, 2.*, ... map to the 1st, 2nd, ...
-                                                         entry of MAC_ART (same order as macos/art/PROMPTS.md)
+Usage:  python3 scripts/import_art.py <image> <name>      e.g.  import_art.py ~/Downloads/1.webp closed_hand
+        python3 scripts/import_art.py --batch <folder>     files named 1.*, 2.*, ... map to the 1st, 2nd, ...
+                                                         entry of MAC_ART (same order as docs/PROMPTS.md)
 
 Accepts PNG / WebP / JPEG of any size with a transparent background, pads it
 to a square, removes faint alpha noise that image AIs leave behind, scales it
-to 1024 px and writes cursor_assets/masters_mac/<name>.png. <name> must be a
+to 1024 px and writes assets/masters_mac/<name>.png. <name> must be a
 key of MAC_ART in build_cape.py.
 """
 import sys

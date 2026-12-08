@@ -1,36 +1,36 @@
 # 出图流水线：Mac 专用光标的修改与新增
 
-Windows 原版的 17 张母版（`cursor_assets/masters/`）覆盖不了 macOS 的全部光标。Mac 专用的光标单独画，放在 `cursor_assets/masters_mac/`，由 `macos/build_cape.py` 的 `MAC_ART` 表接入。某张图不存在时，会自动退回用原版母版凑出的替代图（叠角标、旋转、借用）。
+原版的 13 张母版（`assets/masters/`，来自上游 Windows 版）覆盖不了 macOS 的全部光标。Mac 专用的光标单独画，放在 `assets/masters_mac/`，由 `scripts/build_cape.py` 的 `MAC_ART` 表接入。某张图不存在时，会自动退回用原版母版凑出的替代图（叠角标、旋转、借用）。
 
 | 文件 | 作用 |
 | --- | --- |
-| `macos/art/PROMPTS.md` | 给画图 AI 的整份提示词，按编号列出每张图 |
-| `cursor_assets/masters/*.png` | 原版母版，生成时作为参考图上传（不要修改） |
-| `cursor_assets/masters_mac/<name>.png` | Mac 专用图，1024 px 透明 PNG |
-| `macos/import_art.py` | 把 AI 生成的图规整成上面的格式 |
-| `macos/build_cape.py` | `MAC_ART` 表：图名 → 热点 → 对应的 macOS 光标标识；生成 `Naiwa.cape` 和预览图 |
+| `docs/PROMPTS.md` | 给画图 AI 的整份提示词，按编号列出每张图 |
+| `assets/masters/*.png` | 原版母版，生成时作为参考图上传（不要修改） |
+| `assets/masters_mac/<name>.png` | Mac 专用图，1024 px 透明 PNG |
+| `scripts/import_art.py` | 把 AI 生成的图规整成上面的格式 |
+| `scripts/build_cape.py` | `MAC_ART` 表：图名 → 热点 → 对应的 macOS 光标标识；生成 `bin/Naiwa.cape`、预览图和 README 总览图 |
 
 ## 重画或补画（已有条目）
 
-1. **生成**：打开 Gemini 或 ChatGPT 网页版，上传 `macos/art/PROMPTS.md` 和 `cursor_assets/masters/` 里的 5 张参考图（busy、move、normal_select、precision_select、text_select），它会一张一张地画。每张满意后回复「继续」。
+1. **生成**：打开 Gemini 或 ChatGPT 网页版，上传 `docs/PROMPTS.md` 和 `assets/masters/` 里的 5 张参考图（busy、move、normal_select、precision_select、text_select），它会一张一张地画。每张满意后回复「继续」。
    - 只重画其中几张时，告诉它「只画第 N 条」。
    - 要求透明背景。Gemini 和 GPT 网页版都能直出透明 WebP / PNG。
 2. **保存**：把下载的图按编号命名（`1.webp`、`2.png`……，编号对应 PROMPTS.md 里的序号），放进同一个文件夹。
 3. **导入**：
 
    ```bash
-   python3 macos/import_art.py --batch <文件夹>        # 按编号批量导入
-   python3 macos/import_art.py <图片> <name>           # 或者单张导入，name 见 MAC_ART
+   python3 scripts/import_art.py --batch <文件夹>        # 按编号批量导入
+   python3 scripts/import_art.py <图片> <name>           # 或者单张导入，name 见 MAC_ART
    ```
 
    会自动补成正方形、去掉 AI 留下的半透明噪点、缩放到 1024 px、存成 PNG。背景不透明的图会被拒绝，需要先抠图。
 4. **检查热点**：
 
    ```bash
-   python3 macos/build_cape.py --preview
+   python3 scripts/build_cape.py --preview
    ```
 
-   打开 `macos/preview.png`，红圈是点击位置，应落在下面的位置：
+   打开 `dist/preview.png`，红圈是点击位置，应落在下面的位置：
    - 箭头类（copy、alias、context_menu）：和原版箭头的尖端一致，即 `(18, 18)`。生成时要求「箭头位置不变」，一般无需改。
    - 握拳的手：和张开的手（move）一致，即 `(128, 128)`，这样拖动时一张一合指针不会跳。
    - 其余：道具中心（放大镜镜片、I 形、加号、相机等）。
@@ -39,16 +39,17 @@ Windows 原版的 17 张母版（`cursor_assets/masters/`）覆盖不了 macOS �
 5. **生成并打包**：
 
    ```bash
-   python3 macos/build_cape.py      # 生成 macos/Naiwa.cape
-   macos/build_app.sh               # 打包 macos/dist/奶蛙光标.app 和 NaiwaCursor-mac.zip
+   python3 scripts/build_cape.py              # 生成 bin/Naiwa.cape
+   python3 scripts/build_cape.py --overview   # 更新 README 里的总览图 docs/overview.png
+   scripts/build_app.sh               # 打包 dist/奶蛙光标.app 和 NaiwaCursor-mac.zip
    ```
 
-6. **真机检查**：`macos/naiwa-cursor install`，或打开 `macos/dist/奶蛙光标.app`，在实际场景里看一遍。
+6. **真机检查**：`bin/naiwa-cursor install`，或打开 `dist/奶蛙光标.app`，在实际场景里看一遍。
 
 ## 新增一个光标
 
-1. 在 `macos/build_cape.py` 的 `MAC_ART` **末尾**加一条：`"图名": ((热点x, 热点y), ["macOS 光标标识", ...])`。标识的写法参见同文件 `MAC_CURSORS` 的注释，或 Mousecape 源码 `MCDefs.m`。
-2. 在 `macos/art/PROMPTS.md` **末尾**加一节，编号接着往下排，格式和已有条目一致（标题必须是 ``## N. `图名.png` ``）。
+1. 在 `scripts/build_cape.py` 的 `MAC_ART` **末尾**加一条：`"图名": ((热点x, 热点y), ["macOS 光标标识", ...])`。标识的写法参见同文件 `MAC_CURSORS` 的注释，或 Mousecape 源码 `MCDefs.m`。
+2. 在 `docs/PROMPTS.md` **末尾**加一节，编号接着往下排，格式和已有条目一致（标题必须是 ``## N. `图名.png` ``）。
 3. 按上面的「重画或补画」流程生成、导入和检查。
 
 `build_cape.py` 会检查 PROMPTS.md 的顺序是否和 `MAC_ART` 一致，不一致就报错，避免批量导入时把图对错位置。

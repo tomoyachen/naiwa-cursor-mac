@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Build macos/Naiwa.cape (a Mousecape theme) from cursor_assets/masters/*.png.
+"""Build bin/Naiwa.cape (Mousecape-format theme) from assets/masters and assets/masters_mac.
 
-Usage:  python3 macos/build_cape.py             (needs Pillow: pip install Pillow)
-        python3 macos/build_cape.py --preview   write macos/preview.png to check art and hotspots
+Usage:  python3 scripts/build_cape.py              (needs Pillow: pip install Pillow)
+        python3 scripts/build_cape.py --preview    write dist/preview.png: every cursor with its hotspot
+        python3 scripts/build_cape.py --overview   write docs/overview.png for the README
 
-The 1024 px masters are the same artwork as the 256 px layer of the Windows
-.cur files, so hotspots come from manifest.json (hotspot_256) scaled to points.
-Mac-only cursors that have no Windows counterpart are derived here from the
-masters (badges, rotation); the master files themselves are never modified.
+assets/masters/ holds the original artwork (1024 px, same drawings as the
+Windows version); assets/masters_mac/ holds art drawn for Mac-only cursors
+(see docs/ART_PIPELINE.md). Masters are never modified here; stand-ins for
+missing Mac art are derived in memory (badges, rotation).
 """
 import io
-import json
 import plistlib
 import re
 import sys
@@ -19,9 +19,10 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
-MASTERS = ROOT / "cursor_assets" / "masters"
-MAC_MASTERS = ROOT / "cursor_assets" / "masters_mac"  # new art for Mac-only cursors, see macos/ART_BRIEF.md
-OUT = Path(__file__).resolve().parent / "Naiwa.cape"
+MASTERS = ROOT / "assets" / "masters"
+MAC_MASTERS = ROOT / "assets" / "masters_mac"  # art for Mac-only cursors, see docs/ART_PIPELINE.md
+PROMPTS = ROOT / "docs" / "PROMPTS.md"
+OUT = ROOT / "bin" / "Naiwa.cape"
 
 MASTER_PX = 1024
 POINTS = 32
@@ -155,10 +156,10 @@ for n in (29, 30, 37):  # Window NE / NE-SW / SW
     MAC_CURSORS[f"com.apple.cursor.{n}"] = ("diagonal_resize_nesw", None)
 # Not themed: Counting (14-16), Empty; Poof (25) and Camera (9, 10) only once drawn (MAC_ART).
 
-# Mac-only cursors that get their own drawing in cursor_assets/masters_mac/<name>.png.
+# Mac-only cursors that get their own drawing in assets/masters_mac/<name>.png.
 # When the file exists it replaces the stand-in above for those identifiers;
-# hotspot is in the same 256 px space as manifest.json. Keep this order in sync with
-# macos/art/PROMPTS.md: `import_art.py --batch` maps file N to the Nth entry. See macos/ART_BRIEF.md.
+# Hotspots use a 256 px space (1024 px master / 4). Keep this order in sync with
+# docs/PROMPTS.md: `import_art.py --batch` maps file N to the Nth entry. See docs/ART_PIPELINE.md.
 MAC_ART = {
     "closed_hand": ((128, 128), ["com.apple.cursor.11"]),  # same hotspot as the open hand (move)
     "zoom_in": ((125, 125), ["com.apple.cursor.42"]),  # centre of the lens
@@ -174,9 +175,22 @@ MAC_ART = {
 }
 
 
-def load_hotspots():
-    manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
-    return {Path(s["master"]).stem: tuple(s["hotspot_256"]) for s in manifest["states"]}
+# Hotspots of the original masters (256 px space), from the upstream Windows cursors.
+MASTER_HOTSPOTS = {
+    "normal_select": (18, 18),
+    "text_select": (128, 128),
+    "link_select": (18, 18),
+    "working_in_background": (77, 130),
+    "vertical_resize": (128, 128),
+    "horizontal_resize": (128, 128),
+    "diagonal_resize_nwse": (128, 128),
+    "diagonal_resize_nesw": (128, 128),
+    "move": (128, 128),
+    "help_select": (18, 18),
+    "unavailable": (126, 123),
+    "busy": (75, 138),
+    "precision_select": (128, 128),
+}
 
 
 def hotspot_points(hs256, transform):
@@ -196,6 +210,18 @@ def representations(img):
     return reps
 
 
+ALPHA_NOISE = 24  # some upstream masters carry speckle noise and a faint frame in the background
+EDGE = 6  # px of the 1024 px canvas cleared on every side
+
+
+def clean_alpha(img):
+    alpha = img.getchannel("A").point(lambda a: 0 if a <= ALPHA_NOISE else a)
+    inner = Image.new("L", img.size, 0)
+    inner.paste(alpha.crop((EDGE, EDGE, MASTER_PX - EDGE, MASTER_PX - EDGE)), (EDGE, EDGE))
+    img.putalpha(inner)
+    return img
+
+
 def load_master(path, require_transparent=False):
     img = Image.open(path).convert("RGBA")
     if img.size != (MASTER_PX, MASTER_PX):
@@ -203,12 +229,12 @@ def load_master(path, require_transparent=False):
     corners = [img.getpixel(p)[3] for p in ((0, 0), (MASTER_PX - 1, 0), (0, MASTER_PX - 1), (MASTER_PX - 1, MASTER_PX - 1))]
     if require_transparent and max(corners) > 0:
         raise SystemExit(f"{path.relative_to(ROOT)}: background must be transparent (corners are opaque)")
-    return img
+    return clean_alpha(img)
 
 
 def cursor_sources():
     """identifier -> (cache key, image loader, hotspot in 256 px space, transform)"""
-    hotspots = load_hotspots()
+    hotspots = MASTER_HOTSPOTS
     sources = {}
     for ident, (master, transform) in MAC_CURSORS.items():
         sources[ident] = ((master, transform), lambda m=master, t=transform: (t or (lambda i: i))(load_master(MASTERS / f"{m}.png")),
@@ -248,12 +274,24 @@ def write_preview(sources, images, out):
     print(f"wrote {out.relative_to(ROOT)}")
 
 
+def write_overview(images, out):
+    """One tile per distinct drawing (no labels), for the README."""
+    order = list(MASTER_HOTSPOTS) + [("mac", n) for n in MAC_ART]
+    keys = [k for k in order for k2 in images if k2 == k or k2 == (k, None)]
+    keys = [k if k in images else (k, None) for k in keys]
+    cols, tile = 8, 160
+    sheet = Image.new("RGBA", (cols * tile, -(-len(keys) // cols) * tile), (0, 0, 0, 0))
+    for i, key in enumerate(keys):
+        sheet.alpha_composite(images[key].resize((tile - 8, tile - 8), Image.LANCZOS), ((i % cols) * tile + 4, (i // cols) * tile + 4))
+    sheet.save(out, optimize=True)
+    print(f"wrote {out.relative_to(ROOT)}: {len(keys)} drawings")
+
+
 def check_prompt_order():
     """import_art.py --batch maps file N to the Nth MAC_ART entry, so PROMPTS.md must list them in the same order."""
-    prompts = Path(__file__).resolve().parent / "art" / "PROMPTS.md"
-    listed = re.findall(r"^## \d+\. `(\w+)\.png`", prompts.read_text(encoding="utf-8"), flags=re.M)
+    listed = re.findall(r"^## \d+\. `(\w+)\.png`", PROMPTS.read_text(encoding="utf-8"), flags=re.M)
     if listed != list(MAC_ART):
-        raise SystemExit(f"macos/art/PROMPTS.md order {listed} does not match MAC_ART {list(MAC_ART)}")
+        raise SystemExit(f"docs/PROMPTS.md order {listed} does not match MAC_ART {list(MAC_ART)}")
 
 
 def main():
@@ -261,7 +299,11 @@ def main():
     sources = cursor_sources()
     images = build_images(sources)
     if "--preview" in sys.argv:
-        write_preview(sources, images, Path(__file__).resolve().parent / "preview.png")
+        (ROOT / "dist").mkdir(exist_ok=True)
+        write_preview(sources, images, ROOT / "dist" / "preview.png")
+        return
+    if "--overview" in sys.argv:
+        write_overview(images, ROOT / "docs" / "overview.png")
         return
     reps = {key: representations(img) for key, img in images.items()}
     cursors = {}

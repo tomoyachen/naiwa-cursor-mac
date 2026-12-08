@@ -14,7 +14,7 @@
 - **发行版（推荐，普通用户）**：从 <https://github.com/tomoyachen/naiwa-cursor-mac/releases/latest> 下载 `NaiwaCursor-mac.zip`，解压得到 `奶蛙光标.app`。
   `EXE="<解压目录>/奶蛙光标.app/Contents/MacOS/naiwa-cursor"`
 - **仓库**：`git clone https://github.com/tomoyachen/naiwa-cursor-mac.git`，
-  `EXE="<仓库>/macos/naiwa-cursor"`（同目录下必须有 `Naiwa.cape`）。
+  `EXE="<仓库>/bin/naiwa-cursor"`（同目录下必须有 `Naiwa.cape`）。克隆的仓库不带隔离标记，可直接运行。
 
 浏览器下载的文件带「隔离」标记，Gatekeeper 会直接杀掉进程（终端里表现为退出码 137）。两种处理方式：
 
@@ -24,16 +24,20 @@
 ## 2. 安装（应用光标）
 
 ```bash
-"$EXE" install
+"$EXE" install              # 标准大小
+"$EXE" install --scale 2    # 或者 ×2、×3（用户觉得光标太小时）
 ```
 
-成功时输出：`✅ 奶蛙光标已应用，登录后会自动生效。`（双击应用点「应用奶蛙光标」效果相同。）
+成功时输出：`✅ 奶蛙光标已应用（大小 ×1），登录后会自动生效。`（双击应用、选大小、点「应用奶蛙光标」效果相同。）
+
+之后改大小：`"$HOME/Library/Application Support/NaiwaCursor/naiwa-cursor" scale 3`（1、2、3），立即生效并在登录后保持。
 
 安装做了这些事，排错时可以逐项检查：
 
 | 位置 | 内容 |
 | --- | --- |
-| `~/Library/Application Support/NaiwaCursor/` | `naiwa-cursor` 程序和 `Naiwa.cape` 的副本（之后移动或删除应用、仓库都不影响） |
+| `~/Library/Application Support/NaiwaCursor/` | `naiwa-cursor` 程序、`Naiwa.cape` 副本、`scale`（当前大小）、`scale.orig`（安装前的指针大小，卸载时恢复） |
+| `~/Applications/奶蛙光标.app` | 从 `.app` 安装时复制一份，方便用户以后用 Spotlight 找到它（命令行安装不会复制） |
 | `~/Library/LaunchAgents/com.naiwa.cursor.plist` | 登录项：登录时自动应用，睡眠唤醒、换显示器、切换用户后自动重新应用 |
 
 ## 3. 验证
@@ -52,7 +56,7 @@ AI 助手一般截不到带光标的屏幕，最后请用户亲眼确认：箭�
 - 用户双击 `奶蛙光标.app`，点「恢复系统光标」。
 - 命令行：`"$EXE" uninstall`，或者用已安装的副本：`"$HOME/Library/Application Support/NaiwaCursor/naiwa-cursor" uninstall`
 
-成功时输出：`✅ 已恢复系统默认光标。` 会同时移除登录项和 `~/Library/Application Support/NaiwaCursor/`。
+成功时输出：`✅ 已恢复系统默认光标。` 会恢复原来的指针大小，并移除登录项、`~/Library/Application Support/NaiwaCursor/` 和 `~/Applications/奶蛙光标.app`。
 
 验证：`~/Library/LaunchAgents/com.naiwa.cursor.plist` 不存在，并请用户确认光标恢复原样。
 
@@ -60,7 +64,7 @@ AI 助手一般截不到带光标的屏幕，最后请用户亲眼确认：箭�
 
 ```bash
 launchctl bootout "gui/$(id -u)/com.naiwa.cursor"
-rm -rf "$HOME/Library/Application Support/NaiwaCursor" "$HOME/Library/LaunchAgents/com.naiwa.cursor.plist"
+rm -rf "$HOME/Library/Application Support/NaiwaCursor" "$HOME/Library/LaunchAgents/com.naiwa.cursor.plist" "$HOME/Applications/奶蛙光标.app"
 ```
 
 ## 排错
@@ -77,8 +81,8 @@ rm -rf "$HOME/Library/Application Support/NaiwaCursor" "$HOME/Library/LaunchAgen
 
 ## 原理（给想改代码的人）
 
-- `macos/src/naiwa-cursor.m`：调用 WindowServer 的私有接口 `CGSRegisterCursorWithImages` 注册光标，和 Mousecape 一样。首次应用前把系统原版光标复制一份（名字前缀 `com.naiwa.cursor.backup.`），恢复时复制回去，再用 `CoreCursorUnregisterAll` 还原其余光标。
-- `macos/build_tool.sh`：重新编译通用二进制 `macos/naiwa-cursor`（需要 Xcode 命令行工具）。
-- `macos/build_cape.py`：从 `cursor_assets/masters/` 生成 `Naiwa.cape`（需要 Pillow）。
-- `macos/build_app.sh`：打包 `奶蛙光标.app` 和发行用的 `NaiwaCursor-mac.zip`（输出到 `macos/dist/`）。
+- `src/naiwa-cursor.m`：调用 WindowServer 的私有接口 `CGSRegisterCursorWithImages` 注册光标，和 Mousecape 一样。首次应用前把系统原版光标复制一份（名字前缀 `com.naiwa.cursor.backup.`），恢复时复制回去，再用 `CoreCursorUnregisterAll` 还原其余光标。
+- `scripts/build_tool.sh`：重新编译通用二进制 `bin/naiwa-cursor`（需要 Xcode 命令行工具）。
+- `scripts/build_cape.py`：从 `assets/masters/` 和 `assets/masters_mac/` 生成 `bin/Naiwa.cape`（需要 Pillow）。补画光标的流程见 `docs/ART_PIPELINE.md`。
+- `scripts/build_app.sh`：打包 `奶蛙光标.app` 和发行用的 `NaiwaCursor-mac.zip`（输出到 `dist/`）。
 - 私有接口没有官方保证，macOS 大版本升级后可能需要更新。

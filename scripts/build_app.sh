@@ -1,20 +1,20 @@
 #!/bin/bash
-# Package macos/dist/奶蛙光标.app and macos/dist/NaiwaCursor-mac.zip (the release download).
+# Package dist/奶蛙光标.app and dist/NaiwaCursor-mac.zip (the GitHub Release download).
 # Run after build_tool.sh / build_cape.py. Needs only the tools that ship with macOS.
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 VERSION="${1:-1.0.0}"
 APP="dist/奶蛙光标.app"
 rm -rf dist && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
-cp naiwa-cursor "$APP/Contents/MacOS/naiwa-cursor"
-cp Naiwa.cape "$APP/Contents/Resources/Naiwa.cape"
+cp bin/naiwa-cursor "$APP/Contents/MacOS/naiwa-cursor"
+cp bin/Naiwa.cape "$APP/Contents/Resources/Naiwa.cape"
 
 ICONSET="$(mktemp -d)/AppIcon.iconset"
 mkdir -p "$ICONSET"
 for s in 16 32 128 256 512; do
-  sips -z $s $s ../cursor_assets/masters/normal_select.png --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
-  sips -z $((s*2)) $((s*2)) ../cursor_assets/masters/normal_select.png --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
+  sips -z $s $s assets/masters/normal_select.png --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
+  sips -z $((s*2)) $((s*2)) assets/masters/normal_select.png --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
 done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 

@@ -1,48 +1,72 @@
-# 奶蛙鼠标指针皮肤（Windows / macOS）
+# 奶蛙光标 macOS 版
 
-奶蛙主题光标套装：Windows 10/11 用的 17 种 `.cur` 指针、设计母版，以及 macOS 用的 Mousecape 主题（`macos/Naiwa.cape`）。
+把 macOS 的鼠标指针换成奶蛙。双击安装，支持 ×1 / ×2 / ×3 三种大小，随时一键恢复系统光标。
 
-## Windows 使用方法
+![奶蛙光标总览](docs/overview.png)
 
-1. 下载仓库 ZIP 并解压，或克隆仓库，保留完整目录结构。
-2. 在项目根目录双击 `install.cmd` 安装。
-3. 恢复 Windows 默认指针时，在项目根目录双击 `restore.cmd`。
+本项目由 [65636/naiwa-cursor](https://github.com/65636/naiwa-cursor)（奶蛙 Windows 光标）移植而来。奶蛙形象和原版母版归原作者所有；Mac 专用的光标（握拳的手、放大缩小等）是按原版风格补画的。
 
-安装和恢复脚本会从自身所在目录调用所需文件，因此可以移动整个项目文件夹后使用；不要单独移动脚本或 `.cur` 文件。安装只修改当前 Windows 用户的指针设置，无需管理员权限。
+## 安装
 
-## 部署提示
+1. 到 [Releases](https://github.com/tomoyachen/naiwa-cursor-mac/releases/latest) 下载 `NaiwaCursor-mac.zip`，解压得到「奶蛙光标」。
+2. 双击「奶蛙光标」，选择大小，点「应用奶蛙光标」。之后每次登录都会自动生效。
 
-- 创建桌面快捷方式时，快捷方式应直接指向仓库中的 `install.cmd` 或 `restore.cmd`，并将“起始位置”设为项目根目录。
-- 不要自行生成或调用其他包装脚本，也不要重命名、复制或移动仓库入口文件。
+第一次打开会提示「Apple 无法验证"奶蛙光标"」（应用没有付费的 Apple 开发者签名）：先点「完成」，再到「系统设置 → 隐私与安全性」页面底部点「仍要打开」。只需要放行一次。
 
-部分应用会自行绘制指针，可能不受 Windows 主题设置影响。
+## 调整大小或恢复系统光标
 
+用 Spotlight（⌘ 空格）搜「奶蛙光标」打开（安装时已放进你的「应用程序」文件夹）：
 
+- 换大小：选 ×1 / ×2 / ×3，点「应用」。
+- 恢复：点「恢复系统光标」。会还原系统光标和原来的指针大小，并删除所有安装的文件。
 
-## macOS 使用方法
+## 让 AI 助手安装
 
-1. 到 [Releases](https://github.com/tomoyachen/naiwa-cursor-mac/releases/latest) 下载 `NaiwaCursor-mac.zip`，解压得到「奶蛙光标」应用。
-2. 双击「奶蛙光标」，点「应用奶蛙光标」。之后每次登录都会自动生效。
-3. 想换回系统光标时，再打开「奶蛙光标」，点「恢复系统光标」，然后就可以把应用删掉。
+把下面这句话发给能操作你电脑的 AI 助手（Claude、豆包、WorkBuddy 等）：
 
-第一次打开会提示「Apple 无法验证"奶蛙光标"」（应用没有付费的 Apple 开发者签名）：先点「完成」，到「系统设置 → 隐私与安全性」页面底部点「仍要打开」，再点「打开」。只需要放行一次。
+```text
+请按 https://raw.githubusercontent.com/tomoyachen/naiwa-cursor-mac/main/docs/AGENT_GUIDE.md 的步骤，在我的 Mac 上安装奶蛙光标。
+```
 
-已经克隆了仓库的话，也可以直接双击 `macos/install.command` 安装、`macos/restore.command` 恢复。
+安装、验证、卸载和排错的完整步骤见 [`docs/AGENT_GUIDE.md`](docs/AGENT_GUIDE.md)。
 
-说明：
+## 说明
 
-- 只影响当前用户，不需要管理员密码，不需要安装其他软件。安装会把所需文件复制到 `~/Library/Application Support/NaiwaCursor/`，之后移动或删除仓库都不影响使用。
-- 程序为 Apple 芯片和 Intel 通用版，最低 macOS 11；已在 macOS 27 上实测安装、重新登录自动应用和恢复，更早的版本未实测。
-- 主题按 32 pt 制作，带 1x / 2x / 5x / 10x 四档图像，Retina 屏和「辅助功能 → 指针大小」放大后都清晰。
-- 彩色等待转圈（沙滩球）由系统单独绘制，换不掉，属于正常现象；部分应用（如游戏、某些设计软件）自己绘制光标，不受影响。
-- 也可以用 [Mousecape](https://github.com/alexzielenski/Mousecape) 导入 `macos/Naiwa.cape`，两者只用一个即可。
-- 让 AI 助手代为安装、卸载或排错，请让它按 [`macos/AGENT_GUIDE.md`](macos/AGENT_GUIDE.md) 操作。
-- Mac 专用光标（握拳的手、放大缩小等）是按原版风格补画的，修改或新增光标的流程见 [`macos/ART_BRIEF.md`](macos/ART_BRIEF.md)。
-- 修改母版或映射后，运行 `python3 macos/build_cape.py`（需要 Pillow）重新生成 `Naiwa.cape`；修改 `macos/src/` 后运行 `macos/build_tool.sh` 重新编译；运行 `macos/build_app.sh` 打包应用和 Release 用的 zip。
+- 只影响当前用户，不需要管理员密码，不需要安装其他软件。
+- 一个安装包同时支持 Apple 芯片和 Intel（通用二进制），最低 macOS 11；已在 macOS 27 上实测，更早的版本未实测。
+- 主题带 1x / 2x / 5x / 10x 四档图像，Retina 屏和放大后都清晰。
+- 彩色等待转圈（沙滩球）由系统单独绘制，换不掉；部分应用（如游戏、某些设计软件）自己绘制光标，不受影响。
+- 基于 macOS 的私有接口（和 Mousecape 相同），系统大版本升级后可能需要更新本应用。
+- 也可以用 [Mousecape](https://github.com/alexzielenski/Mousecape) 导入 `bin/Naiwa.cape`，两者只用一个即可。
+
+## 项目结构
+
+| 路径 | 内容 |
+| --- | --- |
+| `install.command` / `restore.command` | 克隆仓库后双击安装 / 恢复（效果和应用相同） |
+| `bin/naiwa-cursor` | 预编译的通用版命令行工具，也是应用本体 |
+| `bin/Naiwa.cape` | 光标主题（Mousecape 格式） |
+| `src/naiwa-cursor.m` | 工具源码：应用 / 恢复光标、登录项、大小、对话框 |
+| `assets/masters/` | 原版母版（1024 px，来自上游） |
+| `assets/masters_mac/` | Mac 专用光标的补画 |
+| `scripts/` | 构建脚本：`build_cape.py`（主题）、`build_tool.sh`（编译）、`build_app.sh`（打包应用）、`import_art.py`（导入新图） |
+| `docs/` | `AGENT_GUIDE.md`（给 AI 助手）、`ART_PIPELINE.md`（补画 / 新增光标流程）、`PROMPTS.md`（画图 AI 提示词） |
+
+## 开发
+
+```bash
+pip install Pillow
+python3 scripts/build_cape.py              # 生成 bin/Naiwa.cape
+python3 scripts/build_cape.py --preview    # dist/preview.png：每个光标和它的点击位置
+scripts/build_tool.sh                      # 编译 bin/naiwa-cursor（需要 Xcode 命令行工具）
+scripts/build_app.sh 1.0.1                 # 打包 dist/奶蛙光标.app 和 dist/NaiwaCursor-mac.zip
+```
+
+修改或新增光标图片的流程见 [`docs/ART_PIPELINE.md`](docs/ART_PIPELINE.md)。
 
 ### macOS 光标对应表
 
-| macOS 光标 | 使用的奶蛙指针 |
+| macOS 光标 | 使用的图 |
 | --- | --- |
 | 箭头、上下文箭头 | 正常选择 |
 | I 形（文本） | 文本选择 |
@@ -53,6 +77,6 @@
 | 十字准星 | 精确选择 |
 | 帮助 | 帮助选择 |
 | 左右 / 上下 / 斜向调整（含窗口边缘） | 水平、垂直、斜向调整 |
-| 握拳的手、放大、缩小、竖排 I 形、复制拖拽、替身拖拽、上下文菜单、单元格、方块调整、截图相机、程序坞「噗」 | Mac 专用新图（`cursor_assets/masters_mac/`） |
+| 握拳的手、放大、缩小、竖排 I 形、复制拖拽、替身拖拽、上下文菜单、单元格、方块调整、截图相机、程序坞「噗」 | Mac 专用补画（`assets/masters_mac/`） |
 
-保持系统原样的：计数光标、隐藏光标。Windows 的手写、位置选择、个人选择、候选选择在 macOS 上没有对应光标。
+保持系统原样的：计数光标、隐藏光标。

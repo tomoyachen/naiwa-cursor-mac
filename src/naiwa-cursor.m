@@ -7,7 +7,7 @@
 //   naiwa-cursor status               print "applied" or "default"
 //
 // Uses the same private WindowServer calls as Mousecape (mousecloak). Build
-// with macos/build_tool.sh.
+// with scripts/build_tool.sh.
 
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
@@ -361,7 +361,7 @@ int main(int argc, const char *argv[]) {
         if ([cmd isEqualToString:@"reset"]) return Reset() ? 0 : 1;
         if ([cmd isEqualToString:@"status"]) { puts(IsApplied() ? "applied" : "default"); return 0; }
         if ([cmd isEqualToString:@"install"]) {
-            int scale = 1;
+            int scale = IsInstalled() ? SavedScale() : 1;  // re-install keeps the chosen size
             if (argc > 2) {
                 if (strcmp(argv[2], "--scale") != 0 || !(scale = ParseScale(argc > 3 ? argv[3] : NULL))) {
                     fprintf(stderr, "usage: naiwa-cursor install [--scale 1|2|3]\n");

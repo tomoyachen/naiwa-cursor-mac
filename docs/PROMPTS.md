@@ -1,8 +1,8 @@
 <!--
-给画图 AI（Gemini / ChatGPT 网页版等）用的整份提示词：把本文件和 cursor_assets/masters/ 里的
+给画图 AI（Gemini / ChatGPT 网页版等）用的整份提示词：把本文件和 assets/masters/ 里的
 busy.png、move.png、normal_select.png、precision_select.png、text_select.png 一起上传即可。
-编号顺序必须和 macos/build_cape.py 里 MAC_ART 的顺序一致（import_art.py --batch 按编号导入）。
-新增光标时在末尾追加一节，并在 MAC_ART 末尾加对应条目。流程见 macos/ART_BRIEF.md。
+编号顺序必须和 scripts/build_cape.py 里 MAC_ART 的顺序一致（import_art.py --batch 按编号导入）。
+新增光标时在末尾追加一节，并在 MAC_ART 末尾加对应条目。流程见 docs/ART_PIPELINE.md。
 -->
 
 我上传了 5 张参考图（busy.png、move.png、normal_select.png、precision_select.png、text_select.png）。下面是出图任务，每条都写了文件名、要用的参考图和完整提示词。
