@@ -12,6 +12,7 @@ masters (badges, rotation); the master files themselves are never modified.
 import io
 import json
 import plistlib
+import re
 import sys
 from pathlib import Path
 
@@ -156,19 +157,20 @@ for n in (29, 30, 37):  # Window NE / NE-SW / SW
 
 # Mac-only cursors that get their own drawing in cursor_assets/masters_mac/<name>.png.
 # When the file exists it replaces the stand-in above for those identifiers;
-# hotspot is in the same 256 px space as manifest.json. See macos/ART_BRIEF.md.
+# hotspot is in the same 256 px space as manifest.json. Keep this order in sync with
+# macos/art/PROMPTS.md: `import_art.py --batch` maps file N to the Nth entry. See macos/ART_BRIEF.md.
 MAC_ART = {
-    "closed_hand": ((128, 128), ["com.apple.cursor.11"]),
-    "zoom_in": ((128, 128), ["com.apple.cursor.42"]),
-    "zoom_out": ((128, 128), ["com.apple.cursor.43"]),
-    "vertical_text": ((128, 128), ["com.apple.cursor.26"]),
-    "copy": ((18, 18), ["com.apple.coregraphics.Copy", "com.apple.cursor.5"]),
-    "alias": ((18, 18), ["com.apple.coregraphics.Alias", "com.apple.cursor.2"]),
-    "context_menu": ((18, 18), ["com.apple.cursor.24"]),
-    "cell": ((128, 128), ["com.apple.cursor.41", "com.apple.cursor.20"]),
-    "resize_square": ((128, 128), ["com.apple.cursor.39"]),
-    "poof": ((128, 128), ["com.apple.cursor.25"]),
-    "camera": ((128, 128), ["com.apple.cursor.9", "com.apple.cursor.10"]),
+    "closed_hand": ((128, 128), ["com.apple.cursor.11"]),  # same hotspot as the open hand (move)
+    "zoom_in": ((125, 125), ["com.apple.cursor.42"]),  # centre of the lens
+    "zoom_out": ((128, 128), ["com.apple.cursor.43"]),  # centre of the lens
+    "vertical_text": ((132, 146), ["com.apple.cursor.26"]),  # centre of the I-beam
+    "copy": ((18, 18), ["com.apple.coregraphics.Copy", "com.apple.cursor.5"]),  # arrow tip, as normal_select
+    "alias": ((18, 18), ["com.apple.coregraphics.Alias", "com.apple.cursor.2"]),  # arrow tip
+    "context_menu": ((18, 18), ["com.apple.cursor.24"]),  # arrow tip
+    "cell": ((128, 167), ["com.apple.cursor.41", "com.apple.cursor.20"]),  # centre of the plus
+    "resize_square": ((148, 129), ["com.apple.cursor.39"]),  # centre of the square
+    "camera": ((98, 55), ["com.apple.cursor.9", "com.apple.cursor.10"]),  # centre of the camera
+    "poof": ((127, 129), ["com.apple.cursor.25"]),  # centre of the cloud
 }
 
 
@@ -246,7 +248,16 @@ def write_preview(sources, images, out):
     print(f"wrote {out.relative_to(ROOT)}")
 
 
+def check_prompt_order():
+    """import_art.py --batch maps file N to the Nth MAC_ART entry, so PROMPTS.md must list them in the same order."""
+    prompts = Path(__file__).resolve().parent / "art" / "PROMPTS.md"
+    listed = re.findall(r"^## \d+\. `(\w+)\.png`", prompts.read_text(encoding="utf-8"), flags=re.M)
+    if listed != list(MAC_ART):
+        raise SystemExit(f"macos/art/PROMPTS.md order {listed} does not match MAC_ART {list(MAC_ART)}")
+
+
 def main():
+    check_prompt_order()
     sources = cursor_sources()
     images = build_images(sources)
     if "--preview" in sys.argv:
