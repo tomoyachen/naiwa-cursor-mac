@@ -21,19 +21,21 @@
 
 ## macOS 使用方法
 
-macOS 没有官方的光标主题入口，需要借助开源工具 [Mousecape](https://github.com/alexzielenski/Mousecape)。
+1. 下载仓库 ZIP 并解压，或克隆仓库。
+2. 双击 `macos/install.command` 安装，之后每次登录都会自动生效。
+3. 恢复系统默认光标时，双击 `macos/restore.command`。
 
-1. 下载并安装 Mousecape（新版 macOS 若打不开，可在 Releases 或社区维护的分支里找兼容版本）。
-2. 打开 Mousecape，菜单 **File → Import Cape**，选择本仓库的 `macos/Naiwa.cape`。
-3. 在列表里选中「奶蛙 Naiwa」，按 **⌘↩**（Apply）应用。
-4. 恢复系统默认光标：Mousecape 菜单 **Cape → Reset to Default**。
+第一次双击如果提示「无法验证开发者」，右键该文件 → 打开 → 打开；或到「系统设置 → 隐私与安全性」底部点「仍要打开」。
 
 说明：
 
+- 只影响当前用户，不需要管理员密码，不需要安装其他软件。安装会把所需文件复制到 `~/Library/Application Support/NaiwaCursor/`，之后移动或删除仓库都不影响使用。
+- 程序为 Apple 芯片和 Intel 通用版，最低 macOS 11；已在 macOS 27 上实测安装、重新登录自动应用和恢复，更早的版本未实测。
 - 主题按 32 pt 制作，带 1x / 2x / 5x / 10x 四档图像，Retina 屏和「辅助功能 → 指针大小」放大后都清晰。
-- 新版 macOS 的彩色等待转圈（沙滩球）由系统单独绘制，通常换不掉，属于正常现象。
-- 部分应用（如游戏、某些设计软件）自己绘制光标，不受主题影响。
-- 修改母版或映射后，运行 `python3 macos/build_cape.py`（需要 Pillow：`pip install Pillow`）重新生成 `Naiwa.cape`。
+- 彩色等待转圈（沙滩球）由系统单独绘制，换不掉，属于正常现象；部分应用（如游戏、某些设计软件）自己绘制光标，不受影响。
+- 也可以用 [Mousecape](https://github.com/alexzielenski/Mousecape) 导入 `macos/Naiwa.cape`，两者只用一个即可。
+- 让 AI 助手代为安装、卸载或排错，请让它按 [`macos/AGENT_GUIDE.md`](macos/AGENT_GUIDE.md) 操作。
+- 修改母版或映射后，运行 `python3 macos/build_cape.py`（需要 Pillow）重新生成 `Naiwa.cape`；修改 `macos/src/` 后运行 `macos/build_tool.sh` 重新编译。
 
 ### macOS 光标对应表
 

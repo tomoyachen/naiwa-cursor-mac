@@ -112,8 +112,10 @@ def rotate_cw(img):
 MAC_CURSORS = {
     # system (coregraphics) cursors
     "com.apple.coregraphics.Arrow": ("normal_select", None),
+    "com.apple.coregraphics.ArrowS": ("normal_select", None),  # macOS 26+ reads the S keys
     "com.apple.coregraphics.ArrowCtx": ("normal_select", None),
     "com.apple.coregraphics.IBeam": ("text_select", None),
+    "com.apple.coregraphics.IBeamS": ("text_select", None),
     "com.apple.coregraphics.IBeamXOR": ("text_select", None),
     "com.apple.coregraphics.Move": ("move", None),
     "com.apple.coregraphics.Wait": ("busy", None),
