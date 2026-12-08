@@ -37,6 +37,7 @@
 - 彩色等待转圈（沙滩球）由系统单独绘制，换不掉，属于正常现象；部分应用（如游戏、某些设计软件）自己绘制光标，不受影响。
 - 也可以用 [Mousecape](https://github.com/alexzielenski/Mousecape) 导入 `macos/Naiwa.cape`，两者只用一个即可。
 - 让 AI 助手代为安装、卸载或排错，请让它按 [`macos/AGENT_GUIDE.md`](macos/AGENT_GUIDE.md) 操作。
+- 有些 Mac 光标原版没有画（握拳的手、放大缩小等），目前用现有图叠角标或借用代替；补画方法见 [`macos/ART_BRIEF.md`](macos/ART_BRIEF.md)。
 - 修改母版或映射后，运行 `python3 macos/build_cape.py`（需要 Pillow）重新生成 `Naiwa.cape`；修改 `macos/src/` 后运行 `macos/build_tool.sh` 重新编译；运行 `macos/build_app.sh` 打包应用和 Release 用的 zip。
 
 ### macOS 光标对应表

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Build macos/Naiwa.cape (a Mousecape theme) from cursor_assets/masters/*.png.
 
-Usage:  python3 macos/build_cape.py        (needs Pillow: pip install Pillow)
+Usage:  python3 macos/build_cape.py             (needs Pillow: pip install Pillow)
+        python3 macos/build_cape.py --preview   write macos/preview.png to check art and hotspots
 
 The 1024 px masters are the same artwork as the 256 px layer of the Windows
 .cur files, so hotspots come from manifest.json (hotspot_256) scaled to points.
@@ -11,12 +12,14 @@ masters (badges, rotation); the master files themselves are never modified.
 import io
 import json
 import plistlib
+import sys
 from pathlib import Path
 
 from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
 MASTERS = ROOT / "cursor_assets" / "masters"
+MAC_MASTERS = ROOT / "cursor_assets" / "masters_mac"  # new art for Mac-only cursors, see macos/ART_BRIEF.md
 OUT = Path(__file__).resolve().parent / "Naiwa.cape"
 
 MASTER_PX = 1024
@@ -149,7 +152,24 @@ for n in (33, 34, 35):  # Window NW / NW-SE / SE
     MAC_CURSORS[f"com.apple.cursor.{n}"] = ("diagonal_resize_nwse", None)
 for n in (29, 30, 37):  # Window NE / NE-SW / SW
     MAC_CURSORS[f"com.apple.cursor.{n}"] = ("diagonal_resize_nesw", None)
-# Not themed: Poof (25), Camera (9, 10), Counting (14-16), Empty.
+# Not themed: Counting (14-16), Empty; Poof (25) and Camera (9, 10) only once drawn (MAC_ART).
+
+# Mac-only cursors that get their own drawing in cursor_assets/masters_mac/<name>.png.
+# When the file exists it replaces the stand-in above for those identifiers;
+# hotspot is in the same 256 px space as manifest.json. See macos/ART_BRIEF.md.
+MAC_ART = {
+    "closed_hand": ((128, 128), ["com.apple.cursor.11"]),
+    "zoom_in": ((128, 128), ["com.apple.cursor.42"]),
+    "zoom_out": ((128, 128), ["com.apple.cursor.43"]),
+    "vertical_text": ((128, 128), ["com.apple.cursor.26"]),
+    "copy": ((18, 18), ["com.apple.coregraphics.Copy", "com.apple.cursor.5"]),
+    "alias": ((18, 18), ["com.apple.coregraphics.Alias", "com.apple.cursor.2"]),
+    "context_menu": ((18, 18), ["com.apple.cursor.24"]),
+    "cell": ((128, 128), ["com.apple.cursor.41", "com.apple.cursor.20"]),
+    "resize_square": ((128, 128), ["com.apple.cursor.39"]),
+    "poof": ((128, 128), ["com.apple.cursor.25"]),
+    "camera": ((128, 128), ["com.apple.cursor.9", "com.apple.cursor.10"]),
+}
 
 
 def load_hotspots():
@@ -174,19 +194,68 @@ def representations(img):
     return reps
 
 
-def main():
+def load_master(path, require_transparent=False):
+    img = Image.open(path).convert("RGBA")
+    if img.size != (MASTER_PX, MASTER_PX):
+        raise SystemExit(f"{path.relative_to(ROOT)}: must be {MASTER_PX}x{MASTER_PX}, got {img.size[0]}x{img.size[1]}")
+    corners = [img.getpixel(p)[3] for p in ((0, 0), (MASTER_PX - 1, 0), (0, MASTER_PX - 1), (MASTER_PX - 1, MASTER_PX - 1))]
+    if require_transparent and max(corners) > 0:
+        raise SystemExit(f"{path.relative_to(ROOT)}: background must be transparent (corners are opaque)")
+    return img
+
+
+def cursor_sources():
+    """identifier -> (cache key, image loader, hotspot in 256 px space, transform)"""
     hotspots = load_hotspots()
-    cache = {}
-    cursors = {}
+    sources = {}
     for ident, (master, transform) in MAC_CURSORS.items():
-        key = (master, transform)
+        sources[ident] = ((master, transform), lambda m=master, t=transform: (t or (lambda i: i))(load_master(MASTERS / f"{m}.png")),
+                          hotspots[master], transform)
+    for name, (hotspot, idents) in MAC_ART.items():
+        path = MAC_MASTERS / f"{name}.png"
+        if path.exists():
+            for ident in idents:
+                sources[ident] = (("mac", name), lambda p=path: load_master(p, require_transparent=True), hotspot, None)
+    return sources
+
+
+def build_images(sources):
+    cache = {}
+    for key, loader, _, _ in sources.values():
         if key not in cache:
-            img = Image.open(MASTERS / f"{master}.png").convert("RGBA")
-            assert img.size == (MASTER_PX, MASTER_PX), (master, img.size)
-            if transform:
-                img = transform(img.copy())
-            cache[key] = representations(img)
-        hx, hy = hotspot_points(hotspots[master], transform)
+            cache[key] = loader()
+    return cache
+
+
+def write_preview(sources, images, out):
+    """Contact sheet with every cursor and its hotspot (red ring), for checking new art."""
+    from PIL import ImageDraw
+    cols, cell = 8, 180
+    idents = sorted(sources)
+    sheet = Image.new("RGBA", (cols * cell, -(-len(idents) // cols) * cell), (236, 236, 236, 255))
+    draw = ImageDraw.Draw(sheet)
+    for i, ident in enumerate(idents):
+        key, _, hotspot, transform = sources[ident]
+        x, y = (i % cols) * cell + 26, (i // cols) * cell + 6
+        sheet.alpha_composite(images[key].resize((128, 128), Image.LANCZOS), (x, y))
+        hx, hy = hotspot_points(hotspot, transform)
+        hx, hy = x + hx * 4, y + hy * 4
+        draw.ellipse((hx - 6, hy - 6, hx + 6, hy + 6), outline=(230, 0, 0, 255), width=2)
+        draw.text((x - 20, y + 136), ident.replace("com.apple.", ""), fill=(0, 0, 0, 255))
+    sheet.save(out)
+    print(f"wrote {out.relative_to(ROOT)}")
+
+
+def main():
+    sources = cursor_sources()
+    images = build_images(sources)
+    if "--preview" in sys.argv:
+        write_preview(sources, images, Path(__file__).resolve().parent / "preview.png")
+        return
+    reps = {key: representations(img) for key, img in images.items()}
+    cursors = {}
+    for ident, (key, _, hotspot, transform) in sources.items():
+        hx, hy = hotspot_points(hotspot, transform)
         cursors[ident] = {
             "FrameCount": 1,
             "FrameDuration": 1.0,
@@ -194,8 +263,10 @@ def main():
             "HotSpotY": hy,
             "PointsWide": float(POINTS),
             "PointsHigh": float(POINTS),
-            "Representations": cache[key],
+            "Representations": reps[key],
         }
+    drawn = [n for n in MAC_ART if (MAC_MASTERS / f"{n}.png").exists()]
+    print(f"Mac-only art in use: {', '.join(drawn) or 'none (stand-ins)'}")
 
     cape = {
         "Author": "Naiwa",
