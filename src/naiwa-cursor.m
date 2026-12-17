@@ -60,9 +60,82 @@ static BOOL CopyCursor(NSString *from, NSString *to) {
 
 static NSString *BackupName(NSString *name) { return [kBackupPrefix stringByAppendingString:name]; }
 
+// ArrowS / IBeamS hold the same images as Arrow / IBeam, so either backup will do.
+static NSString *UsableBackup(NSString *name) {
+    NSString *backup = BackupName(name);
+    if (!IsRegistered(backup) && [name hasSuffix:@"S"])
+        backup = BackupName([name substringToIndex:name.length - 1]);
+    return IsRegistered(backup) ? backup : nil;
+}
+
+static NSArray *ImagesFromRepresentations(NSArray *reps);
+static NSString *BundledCape(void);
+
+// The cape being applied, or the bundled one, to tell our cursors from the system's.
+static NSDictionary *gCursors;
+static NSDictionary *CapeCursors(void) {
+    if (!gCursors) gCursors = [NSDictionary dictionaryWithContentsOfFile:BundledCape()][@"Cursors"];
+    return gCursors;
+}
+
+static NSData *Pixels(CGImageRef image, size_t w, size_t h) {
+    NSMutableData *data = [NSMutableData dataWithLength:w * h * 4];
+    CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef ctx = CGBitmapContextCreate(data.mutableBytes, w, h, 8, w * 4, srgb, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(srgb);
+    if (!ctx) return nil;
+    CGContextDrawImage(ctx, CGRectMake(0, 0, w, h), image);
+    CGContextRelease(ctx);
+    return data;
+}
+
+// Whether `name` currently shows a naiwa cursor: same size and hot spot as in the
+// cape, and either a fractional hot spot (macOS's are whole points; this also
+// catches art from older versions) or the cape's image (compared at 32 px).
+static BOOL ShowsOurCursor(NSString *name) {
+    NSDictionary *c = CapeCursors()[name];
+    NSArray *ours = ImagesFromRepresentations(c[@"Representations"]);
+    if (ours.count == 0) return NO;
+    CGSize size; CGPoint hot; NSUInteger frames; CGFloat duration; CFArrayRef images = NULL;
+    if (CGSCopyRegisteredCursorImages(CGSMainConnectionID(), name.UTF8String, &size, &hot, &frames, &duration, &images) ||
+        !images || CFArrayGetCount(images) == 0) {
+        if (images) CFRelease(images);
+        return NO;
+    }
+    double hx = [c[@"HotSpotX"] doubleValue], hy = [c[@"HotSpotY"] doubleValue];
+    if (size.width != [c[@"PointsWide"] doubleValue] || size.height != [c[@"PointsHigh"] doubleValue] ||
+        fabs(hot.x - hx) > 0.01 || fabs(hot.y - hy) > 0.01) {
+        CFRelease(images);
+        return NO;
+    }
+    if (hx != floor(hx) || hy != floor(hy)) {
+        CFRelease(images);
+        return YES;
+    }
+    NSData *a = Pixels((__bridge CGImageRef)ours[0], 32, 32);
+    NSData *b = Pixels((CGImageRef)CFArrayGetValueAtIndex(images, 0), 32, 32);
+    CFRelease(images);
+    if (!a || !b) return NO;
+    const uint8_t *pa = a.bytes, *pb = b.bytes;
+    unsigned long diff = 0;
+    for (NSUInteger i = 0; i < a.length; i++) diff += abs(pa[i] - pb[i]);
+    return diff / a.length < 8;
+}
+
+// macOS registers some system cursors (e.g. Wait, Copy) only when first used, and
+// never lets them be removed. One left showing our image can't be backed up or
+// restored; it goes back to the system's only after logging out.
+static NSArray<NSString *> *StuckCursors(void) {
+    NSMutableArray *stuck = [NSMutableArray array];
+    for (NSString *name in SystemCursors())
+        if (ShowsOurCursor(name)) [stuck addObject:name];
+    return stuck;
+}
+
 static void BackupSystemCursors(void) {
     for (NSString *name in SystemCursors())
-        if (IsRegistered(name) && !IsRegistered(BackupName(name))) CopyCursor(name, BackupName(name));
+        if (IsRegistered(name) && !IsRegistered(BackupName(name)) && !ShowsOurCursor(name))
+            CopyCursor(name, BackupName(name));
 }
 
 static void RefreshCursor(void) {
@@ -81,11 +154,8 @@ static BOOL IsApplied(void) {
 
 static BOOL Reset(void) {
     for (NSString *name in SystemCursors()) {
-        NSString *backup = BackupName(name);
-        // ArrowS / IBeamS hold the same images as Arrow / IBeam, so either backup will do.
-        if (!IsRegistered(backup) && [name hasSuffix:@"S"])
-            backup = BackupName([name substringToIndex:name.length - 1]);
-        if (IsRegistered(backup)) CopyCursor(backup, name);
+        NSString *backup = UsableBackup(name);
+        if (backup) CopyCursor(backup, name);
     }
     // removeAll must be true, otherwise the registration is kept.
     for (NSString *name in SystemCursors())
@@ -120,10 +190,17 @@ static BOOL Apply(NSString *path) {
         fprintf(stderr, "not a valid .cape file: %s\n", path.UTF8String);
         return NO;
     }
+    gCursors = cursors;
     Reset();
     BackupSystemCursors();
-    NSUInteger failed = 0;
+    NSUInteger failed = 0, skipped = 0;
     for (NSString *name in cursors) {
+        // Without a backup this system cursor could never be restored, so leave it
+        // alone; `listen` picks it up on a later apply once macOS has registered it.
+        if ([SystemCursors() containsObject:name] && !UsableBackup(name) && !ShowsOurCursor(name)) {
+            skipped++;
+            continue;
+        }
         NSDictionary *c = cursors[name];
         NSArray *images = ImagesFromRepresentations(c[@"Representations"]);
         int seed = 0;
@@ -140,8 +217,10 @@ static BOOL Apply(NSString *path) {
         }
     }
     RefreshCursor();
-    printf("applied %s: %lu/%lu cursors\n", [cape[@"CapeName"] description].UTF8String,
-           (unsigned long)(cursors.count - failed), (unsigned long)cursors.count);
+    printf("applied %s: %lu/%lu cursors", [cape[@"CapeName"] description].UTF8String,
+           (unsigned long)(cursors.count - failed - skipped), (unsigned long)cursors.count);
+    if (skipped) printf(" (%lu system cursors not registered yet, skipped)", (unsigned long)skipped);
+    printf("\n");
     return failed == 0;
 }
 
@@ -297,6 +376,15 @@ static void Uninstall(void) {
     [NSFileManager.defaultManager removeItemAtPath:UserAppPath() error:nil];
 }
 
+static NSString *StuckMessage(NSArray<NSString *> *stuck) {
+    NSDictionary *names = @{ @"com.apple.coregraphics.Wait" : @"程序无响应", @"com.apple.coregraphics.Copy" : @"拷贝",
+                             @"com.apple.coregraphics.Move" : @"移动", @"com.apple.coregraphics.Alias" : @"替身" };
+    NSMutableArray *shown = [NSMutableArray array];
+    for (NSString *name in stuck) [shown addObject:names[name] ?: name.pathExtension];
+    return [NSString stringWithFormat:@"「%@」光标被 macOS 锁定，无法直接还原，注销并重新登录后会恢复成系统光标。",
+                                      [shown componentsJoinedByString:@"」「"]];
+}
+
 static BOOL IsInstalled(void) { return [NSFileManager.defaultManager fileExistsAtPath:AgentPlist()]; }
 
 // ---- double-click UI --------------------------------------------------------
@@ -335,7 +423,11 @@ static int RunGUI(void) {
     if ([choice isEqualToString:@"取消"]) return 0;
     if ([choice isEqualToString:@"恢复系统光标"]) {
         Uninstall();
-        Ask(@"已恢复系统光标", @"奶蛙光标已卸载，安装的文件都已删除。\n如果还留着下载的安装包，可以直接删掉。", @[ @"好" ], nil);
+        NSArray *stuck = StuckCursors();
+        if (stuck.count)
+            Ask(@"还差一步：注销并重新登录", [StuckMessage(stuck) stringByAppendingString:@"\n\n其余光标已恢复，安装的文件都已删除。"], @[ @"好" ], nil);
+        else
+            Ask(@"已恢复系统光标", @"奶蛙光标已卸载，安装的文件都已删除。\n如果还留着下载的安装包，可以直接删掉。", @[ @"好" ], nil);
         return 0;
     }
     NSString *error = nil;
@@ -358,7 +450,12 @@ int main(int argc, const char *argv[]) {
         NSString *path = argc > 2 ? [@(argv[2]) stringByStandardizingPath] : nil;
         if ([cmd isEqualToString:@"apply"] && path) return Apply(path) ? 0 : 1;
         if ([cmd isEqualToString:@"listen"] && path) return Listen(path);
-        if ([cmd isEqualToString:@"reset"]) return Reset() ? 0 : 1;
+        if ([cmd isEqualToString:@"reset"]) {
+            BOOL ok = Reset();
+            NSArray *stuck = StuckCursors();
+            if (stuck.count) fprintf(stderr, "%s\n", StuckMessage(stuck).UTF8String);
+            return ok && stuck.count == 0 ? 0 : 1;
+        }
         if ([cmd isEqualToString:@"status"]) { puts(IsApplied() ? "applied" : "default"); return 0; }
         if ([cmd isEqualToString:@"install"]) {
             int scale = IsInstalled() ? SavedScale() : 1;  // re-install keeps the chosen size
@@ -383,7 +480,13 @@ int main(int argc, const char *argv[]) {
             printf("✅ 光标大小已设为 ×%d\n", scale);
             return 0;
         }
-        if ([cmd isEqualToString:@"uninstall"]) { Uninstall(); puts("✅ 已恢复系统默认光标。"); return 0; }
+        if ([cmd isEqualToString:@"uninstall"]) {
+            Uninstall();
+            NSArray *stuck = StuckCursors();
+            if (stuck.count) { printf("⚠️ %s\n", StuckMessage(stuck).UTF8String); return 1; }
+            puts("✅ 已恢复系统默认光标。");
+            return 0;
+        }
         if (argc == 1 || [cmd hasPrefix:@"-psn"]) return RunGUI();  // opened from Finder
         fprintf(stderr, "usage: naiwa-cursor [install [--scale 1|2|3] | scale [1|2|3] | uninstall | status |\n"
                         "                     apply <cape> | listen <cape> | reset]\n"

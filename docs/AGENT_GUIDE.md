@@ -56,7 +56,9 @@ AI 助手一般截不到带光标的屏幕，最后请用户亲眼确认：箭�
 - 用户双击 `奶蛙光标.app`，点「恢复系统光标」。
 - 命令行：`"$EXE" uninstall`，或者用已安装的副本：`"$HOME/Library/Application Support/NaiwaCursor/naiwa-cursor" uninstall`
 
-成功时输出：`✅ 已恢复系统默认光标。` 会恢复原来的指针大小，并移除登录项、`~/Library/Application Support/NaiwaCursor/` 和 `~/Applications/奶蛙光标.app`。
+成功时输出：`✅ 已恢复系统默认光标。`（退出码 0）
+
+如果输出 `⚠️ 「…」光标被 macOS 锁定…`（退出码 1）：这些光标系统不允许撤销注册，请用户注销并重新登录，之后就是系统原版。 会恢复原来的指针大小，并移除登录项、`~/Library/Application Support/NaiwaCursor/` 和 `~/Applications/奶蛙光标.app`。
 
 验证：`~/Library/LaunchAgents/com.naiwa.cursor.plist` 不存在，并请用户确认光标恢复原样。
 
@@ -76,12 +78,13 @@ rm -rf "$HOME/Library/Application Support/NaiwaCursor" "$HOME/Library/LaunchAgen
 | 输出 `❌ 应用失败` 或对话框提示失败 | 查看 `~/Library/Application Support/NaiwaCursor/naiwa-cursor.log`；再手动运行 `"$EXE" apply <Naiwa.cape 路径>` 看报错 |
 | 部分光标没变 | 先确认是最新版仓库（macOS 26 起箭头和 I 形要写 `ArrowS` / `IBeamS`，旧版主题没有）。有些应用（游戏、设计软件、远程桌面）自己画光标，不受影响，属正常 |
 | 彩色等待转圈（沙滩球）没变 | 系统单独绘制，换不掉，属正常 |
+| 恢复后「程序无响应」「拷贝」等个别光标还是奶蛙 | macOS 锁定了这些光标、不允许撤销。注销并重新登录即可恢复；新版不会再在没有备份时替换它们 |
 | 重启后没生效 | 检查登录项是否存在、是否在运行（见第 3 步），不在就重新运行安装 |
 | 已经装了 Mousecape | 两者会互相覆盖。只保留一个：要么在 Mousecape 里 Reset，要么运行 `"$EXE" uninstall` |
 
 ## 原理（给想改代码的人）
 
-- `src/naiwa-cursor.m`：调用 WindowServer 的私有接口 `CGSRegisterCursorWithImages` 注册光标，和 Mousecape 一样。首次应用前把系统原版光标复制一份（名字前缀 `com.naiwa.cursor.backup.`），恢复时复制回去，再用 `CoreCursorUnregisterAll` 还原其余光标。
+- `src/naiwa-cursor.m`：调用 WindowServer 的私有接口 `CGSRegisterCursorWithImages` 注册光标，和 Mousecape 一样。首次应用前把系统原版光标复制一份（名字前缀 `com.naiwa.cursor.backup.`），恢复时复制回去，再用 `CoreCursorUnregisterAll` 还原其余光标。`Wait`、`Copy` 等光标 macOS 可能在首次用到时才注册，且注册后无法移除：应用时还没注册、没法备份的不会替换（等下次重新应用再补上），以免恢复时还原不了。
 - `scripts/build_tool.sh`：重新编译通用二进制 `bin/naiwa-cursor`（需要 Xcode 命令行工具）。
 - `scripts/build_cape.py`：从 `assets/masters/` 和 `assets/masters_mac/` 生成 `bin/Naiwa.cape`（需要 Pillow）。补画光标的流程见 `docs/ART_PIPELINE.md`。
 - `scripts/build_app.sh`：打包 `奶蛙光标.app` 和发行用的 `NaiwaCursor-mac.zip`（输出到 `dist/`）。
